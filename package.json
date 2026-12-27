@@ -1,0 +1,12 @@
+{
+  "name": "kaso-site-og",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "^22.13.0 || >=23.4.0" },
+  "scripts": {
+    "dev": "node dev.mjs",
+    "start": "node dev.mjs",
+    "build": "node build.mjs",
+    "test": "node build.mjs && node test.mjs"
+  }
+}

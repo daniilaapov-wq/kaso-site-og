@@ -1,18 +1,9 @@
-import {DatabaseSync} from "node:sqlite";
+import {openLocalDatabase} from "./local-db.mjs";
 import {readFileSync} from "node:fs";
 import worker from "./dist/server/index.js";
 import assert from "node:assert/strict";
-const db=new DatabaseSync(':memory:');
-db.exec(readFileSync('drizzle/0000_kaso.sql','utf8'));
-db.exec(readFileSync('drizzle/0001_bonus.sql','utf8'));
-db.exec(readFileSync('drizzle/0002_rewards.sql','utf8'));
-db.exec(readFileSync('drizzle/0003_nfc.sql','utf8'));
-db.exec(readFileSync('drizzle/0004_sales.sql','utf8'));
-db.exec(readFileSync('drizzle/0005_crm.sql','utf8'));
-db.exec(readFileSync('drizzle/0006_sms.sql','utf8'));
-db.exec(readFileSync('drizzle/0007_stamp_credit.sql','utf8'));
-db.exec(readFileSync('drizzle/0008_gift_pass.sql','utf8'));
-const env={DB:{prepare(sql){return {bind(...args){const st=db.prepare(sql);return {all:()=>({results:st.all(...args)}),first:()=>st.get(...args),run:()=>({meta:st.run(...args)})}}}},batch:arr=>arr.map(x=>x.run())}};
+const {db,DB}=openLocalDatabase(':memory:');
+const env={DB};
 let cookie='';
 async function hit(path,form,code=200){
  const req=new Request("https://example.org/"+path,{method:form?'POST':'GET',headers:{cookie,'X-Kaso-Form':'1'},body:form?new URLSearchParams(form):undefined});
@@ -457,6 +448,9 @@ async function reset(pass,confirm,status,origin='https://example.org'){
  if(status===200)cookie=r.headers.get('set-cookie').split(';')[0]
 }
 const clock=Date.now
+// Keep the historical recovery clock and its session expirations isolated.
+db.exec('SAVEPOINT recovery_test')
+try {
 Date.now=()=>1000*(cutoff+60)
 db.prepare('update sessions set expires=?').run(cutoff+1209500)
 assert(!(await hit('profile')).includes('id="change-password"'))
@@ -473,7 +467,11 @@ cookie=ownerCookie;await hit('profile',null,303);await reset(pw,pw,403)
 cookie=clientCookie;await hit('account')
 cookie='';await hit('login',{email:account.phone,password:account.password},400)
 await hit('login',{email:account.phone,password:pw});await hit('admin')
-Date.now=clock
+} finally {
+ Date.now=clock
+ db.exec('ROLLBACK TO recovery_test; RELEASE recovery_test')
+ cookie=ownerCookie
+}
 console.log('Recovery PASS')
 
 { const {key}=await admin('nfc',{action:'rotate'})
